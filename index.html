@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTML5 메모리 게임</title>
+    <style>
+        /* 게임 전체 레이아웃 및 스타일 */
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        #score-board {
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+            color: #555;
+        }
+
+        /* 4x4 그리드 컨테이너 */
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            perspective: 1000px; /* 3D 효과를 위한 원근감 설정 */
+            max-width: 600px;
+            width: 90%;
+        }
+
+        /* 개별 카드 스타일 */
+        .card {
+            aspect-ratio: 1 / 1; /* 정사각형 유지 */
+            position: relative;
+            cursor: pointer;
+            /* 카드 클릭 시 파란색 하이라이트 제거 */
+            -webkit-tap-highlight-color: transparent; 
+        }
+
+        /* 카드의 앞면과 뒷면을 감싸는 내부 컨테이너 (실제로 회전하는 부분) */
+        .card-inner {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            text-align: center;
+            transition: transform 0.6s; /* 뒤집기 애니메이션 시간 */
+            transform-style: preserve-3d; /* 3D 공간 유지 */
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        /* 카드가 뒤집혔을 때 적용되는 클래스 */
+        .card.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        /* 카드가 매치되었을 때 적용되는 클래스 */
+        .card.matched {
+            cursor: default;
+        }
+        .card.matched .card-front {
+            background-color: #d4edda; /* 매치 성공 시 약간 초록색 빛 */
+            border-color: #c3e6cb;
+        }
+
+
+        /* 카드 앞면(이미지)과 뒷면 공통 스타일 */
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden; /* 뒷면이 보이지 않게 숨김 */
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            border: 2px solid #ccc;
+            box-sizing: border-box;
+        }
+
+        /* 카드 뒷면 (초기 상태) */
+        .card-back {
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            font-size: 2rem;
+            font-weight: bold;
+        }
+
+        /* 카드 앞면 (뒤집었을 때 보이는 이미지/이모지) */
+        .card-front {
+            background-color: white;
+            font-size: 3rem;
+            transform: rotateY(180deg); /* 초기에는 뒤집혀 있어야 함 */
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>메모리 게임</h1>
+    <div id="score-board">Score: <span id="score">0</span></div>
+    <div class="grid-container" id="game-board">
+        </div>
+
+    <script>
+        // 1. 게임 설정 변수
+        const gameBoard = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score');
+        let score = 0;
+        let flippedCards = []; // 현재 뒤집힌 카드를 저장하는 배열 (최대 2개)
+        let lockBoard = false; // 카드 매치 확인 중 클릭 방지 변수
+
+        // 카드에 사용할 이모지 아이템 (8쌍 = 16개)
+        const items = ['🍎', '🍌', '🍇', '🍉', '🍓', '🍒', '🍍', '🥝'];
+        let gameItems = [...items, ...items]; // 배열 복사 및 합치기
+
+        // 2. 유틸리티 함수: 배열 섞기 (Fisher-Yates Shuffle 알고리즘)
+        function shuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        // 3. 게임 초기화 및 보드 생성 함수
+        function initGame() {
+            gameItems = shuffle(gameItems); // 아이템 섞기
+            score = 0;
+            scoreDisplay.innerText = score;
+            gameBoard.innerHTML = ''; // 보드 초기화
+
+            // 16개의 카드 DOM 요소 생성
+            gameItems.forEach(item => {
+                const cardElement = document.createElement('div');
+                cardElement.classList.add('card');
+                cardElement.dataset.value = item; // 데이터 속성에 이모지 값 저장
+
+                // 카드 내부 HTML 구조 (앞면/뒷면)
+                cardElement.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-front">${item}</div>
+                        <div class="card-back">?</div>
+                    </div>
+                `;
+
+                // 클릭 이벤트 리스너 추가
+                cardElement.addEventListener('click', flipCard);
+                gameBoard.appendChild(cardElement);
+            });
+        }
+
+        // 4. 카드 클릭(뒤집기) 처리 함수
+        function flipCard() {
+            // 보드가 잠겨있거나, 이미 뒤집힌 카드를 다시 클릭했을 때 무시
+            if (lockBoard || this.classList.contains('flipped')) return;
+
+            // 카드 뒤집기 (클래스 추가로 CSS 트랜지션 실행)
+            this.classList.add('flipped');
+            // 뒤집힌 카드 배열에 추가
+            flippedCards.push(this);
+
+            // 카드가 2장 뒤집혔는지 확인
+            if (flippedCards.length === 2) {
+                checkForMatch();
+            }
+        }
+
+        // 5. 매치 확인 로직 함수
+        function checkForMatch() {
+            lockBoard = true; // 다른 카드 클릭 방지
+
+            const [card1, card2] = flippedCards;
+            const isMatch = card1.dataset.value === card2.dataset.value;
+
+            if (isMatch) {
+                // 매치 성공
+                score++;
+                scoreDisplay.innerText = score;
+                disableCards(card1, card2);
+            } else {
+                // 매치 실패
+                unflipCards(card1, card2);
+            }
+        }
+
+        // 매치 성공 시 처리: 클릭 이벤트 제거 및 스타일 변경
+        function disableCards(card1, card2) {
+            card1.removeEventListener('click', flipCard);
+            card2.removeEventListener('click', flipCard);
+            card1.classList.add('matched');
+            card2.classList.add('matched');
+            resetBoard();
+        }
+
+        // 매치 실패 시 처리: 1초 후 다시 뒤집기
+        function unflipCards(card1, card2) {
+            setTimeout(() => {
+                card1.classList.remove('flipped');
+                card2.classList.remove('flipped');
+                resetBoard();
+            }, 1000); // 1초 딜레이
+        }
+
+        // 보드 상태 초기화 (다음 턴 준비)
+        function resetBoard() {
+            [lockBoard, flippedCards] = [false, []];
+        }
+
+        // 게임 시작
+        initGame();
+
+    </script>
+</body>
+</html>
